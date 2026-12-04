@@ -1,0 +1,24 @@
+SIMULADOR TIFON-2EP - Campo de tiro
+===================================
+
+Controles
+---------
+W / S ............ avanzar / retroceder
+A / D ............ girar el casco
+Flechas .......... girar la torreta y elevar el canon
+Espacio / clic ... disparar
+L / E ............ telemetro laser
+Q ................ cambiar municion
+R ................ reponer el autocargador desde el panol
+M ................ carga manual
+V / clic derecho . cambiar vista
+
+Archivos de recursos/
+---------------------
+opciones.cfg ........... graficos, sonido y controles (se puede editar)
+balistica.properties ... datos de la municion
+datos_tanque.json ...... ficha tecnica del tanque
+misiones.xml ........... misiones y blancos
+records.dat ............ partidas y puntuaciones (lo crea el juego)
+simulador.log .......... registro de la ultima ejecucion (lo crea el juego)
+simulador.lock ......... impide abrir el simulador dos veces (lo crea el juego)

@@ -1,0 +1,52 @@
+{
+  "nombre": "TIFON-2EP",
+
+  "masaToneladas": 48,
+  "largoTotal": 9.85,
+  "largoCasco": 6.45,
+  "ancho": 3.65,
+  "alto": 2.45,
+  "largoCanon": 6.0,
+  "pivoteTorreta": [0, 1.55, -0.1],
+  "pivoteCanon": [0, 0.45, -0.55],
+  "posicionMira": [0.55, 0.9, -0.5],
+  "elevacionMinGrados": -5,
+  "elevacionMaxGrados": 18,
+  "giroTorretaGradosS": 40,
+  "elevacionCanonGradosS": 20,
+
+  "motor": {
+    "modelo": "5TDFMA-1",
+    "potenciaCV": 1050,
+    "parMaximoNm": 2588,
+    "rpmMaxima": 2850,
+    "rpmRalenti": 800
+  },
+
+  "tren": {
+    "modelo": "GOP-900",
+    "velocidadMarchasAdelanteKmh": [7, 10.2, 14.7, 21.3, 30.9, 44.8, 65],
+    "velocidadMarchasAtrasKmh": [5, 8.1, 13.2, 21.5, 35],
+    "eficiencia": 0.65,
+    "resistenciaRodadura": 0.04,
+    "perdidasPorVelocidad": 300,
+    "frenadoMs2": 7,
+    "tiempoCambioS": 0.35,
+    "giroMaximoGradosS": 37
+  },
+
+  "autonomiaKm": 485,
+
+  "autocargador": {
+    "capacidad": 18,
+    "disparosPorMinuto": 9,
+    "tiempoCargaManualS": 15,
+    "tiempoReposicionS": 10
+  },
+
+  "carga": [
+    { "tipo": "APFSDS-T", "autocargador": 8, "panol": 4 },
+    { "tipo": "HEAT-MP",  "autocargador": 6, "panol": 4 },
+    { "tipo": "HE-FRAG",  "autocargador": 4, "panol": 4 }
+  ]
+}

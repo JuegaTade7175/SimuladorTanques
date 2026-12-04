@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Misiones del simulador: blancos, viento y objetivos.
+  Posiciones en metros (x derecha, z negativo hacia delante); rumbo en grados.
+  Aun no se lee: el campo de tiro sigue fijo en Mundo.campoDeTiro().
+  Esta mision lo reproduce para cuando exista el cargador.
+-->
+<misiones>
+  <mision id="campo-de-tiro" nombre="Campo de tiro">
+    <terreno tipo="plano" tamano="3000"/>
+    <viento x="3" y="0" z="0"/>
+
+    <blancos>
+      <blanco nombre="B1 frente 600 m"        x="-60"  z="-600"  rumbo="180"/>
+      <blanco nombre="B2 en angulo 900 m"     x="150"  z="-900"  rumbo="151.4"/>
+      <blanco nombre="B3 de costado 1300 m"   x="-250" z="-1300" rumbo="90"/>
+      <blanco nombre="B4 muy angulado 1800 m" x="80"   z="-1800" rumbo="128.4"/>
+      <blanco nombre="B5 en movimiento 1100 m" x="0"   z="-1100" rumbo="-90">
+        <patrulla velocidad="6" recorrido="150"/>
+      </blanco>
+      <blanco nombre="B6 vehiculo ligero 800 m" x="220" z="-800" rumbo="162.8"
+              semiAncho="1.25" semiAlto="1.4" semiLargo="3.5">
+        <espesores frente="15" lado="10" trasera="8" techo="8"/>
+      </blanco>
+    </blancos>
+
+    <objetivos>
+      <objetivo tipo="destruir" cantidad="6"/>
+    </objetivos>
+  </mision>
+</misiones>

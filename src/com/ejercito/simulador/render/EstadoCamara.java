@@ -65,8 +65,8 @@ public class EstadoCamara extends BaseAppState implements ActionListener {
             Graficos.vec(tanque.posicionMira().masEscalado(mira, 0.4), pos);
             Graficos.vec(mira, dir);
         } else {
-            Vec3d atras = Vec3d.direccion(tanque.getAzimutMira(), 0).por(-14);
-            Graficos.vec(tanque.getPosicion().mas(atras).mas(new Vec3d(0, 5.5, 0)), pos);
+            Vec3d atras = Vec3d.direccion(tanque.getAzimutMira(), 0).por(-16);
+            Graficos.vec(tanque.getPosicion().mas(atras).mas(new Vec3d(0, 6.0, 0)), pos);
             Graficos.vec(Vec3d.direccion(tanque.getAzimutMira(), tanque.getElevacionMira() - 0.08), dir);
         }
         cam.setLocation(pos);

@@ -4,39 +4,41 @@ import com.ejercito.simulador.fcs.ControladorTorreta;
 import com.ejercito.simulador.fisica.Transmision;
 import com.ejercito.simulador.fisica.Vec3d;
 import com.ejercito.simulador.modelos.DatosProyectil;
+import com.ejercito.simulador.modelos.DatosTanque;
 
 import java.util.List;
 
 /**
- * Estado del tanque del jugador. La geometría (pivotes, largo del cañón) la comparten
- * la física y el render, así el proyectil sale exactamente de la boca que se dibuja.
+ * Estado del tanque del jugador. La geometría sale de la ficha (DatosTanque) y la
+ * comparten la física y el render, así el proyectil sale exactamente de la boca que se dibuja.
  *
  * La línea de mira (LOS) está estabilizada en coordenadas de mundo: girar el casco no
  * mueve la puntería; la torreta la persigue con su velocidad máxima.
  */
 public class Tanque {
 
-    // Geometría compartida con el render (metros).
-    public static final Vec3d PIVOTE_TORRETA = new Vec3d(0, 1.7, 0.3);   // relativo al casco
-    public static final Vec3d PIVOTE_CANON = new Vec3d(0, 0.5, -1.2);    // relativo a la torreta
-    public static final Vec3d POSICION_MIRA = new Vec3d(0.55, 1.0, -0.9); // relativo a la torreta
-    public static final double LARGO_CANON = 5.2;
-    public static final double ELEVACION_MIN = Math.toRadians(-9);
-    public static final double ELEVACION_MAX = Math.toRadians(20);
+    /** Por debajo de esta velocidad (m/s) se considera detenido para reponer munición. */
+    private static final double VELOCIDAD_DETENIDO = 0.5;
 
     /** Mandos del conductor, en [-1, 1]. Los escribe la capa de entrada. */
     public double acelerador;
     public double giro;
 
-    private final Transmision transmision = new Transmision();
+    private final DatosTanque datos;
+    private final Vec3d pivoteTorretaLocal;
+    private final Vec3d pivoteCanonLocal;
+    private final Vec3d posicionMiraLocal;
+    private final double largoCanon;
+    private final double elevacionMin;
+    private final double elevacionMax;
+
+    private final Transmision transmision;
     private final ControladorTorreta torreta = new ControladorTorreta();
-    private final List<DatosProyectil> municiones;
-    private final int[] cantidades;
-    private int municionActual;
-    private double recarga;
+    private final Autocargador autocargador;
 
     private Vec3d posicion = Vec3d.CERO;
     private double rumbo;
+    private double autonomiaKm;
 
     private double azimutMira;
     private double elevacionMira;
@@ -44,37 +46,52 @@ public class Tanque {
     private double superelevacion;
     private double correccionAzimut;
 
-    public Tanque(List<DatosProyectil> municiones) {
-        this.municiones = municiones;
-        this.cantidades = new int[municiones.size()];
-        for (int i = 0; i < cantidades.length; i++) {
-            cantidades[i] = municiones.get(i).cantidadInicial;
-        }
-        this.recarga = municiones.get(0).tiempoRecarga;
+    public Tanque(DatosTanque datos, List<DatosProyectil> municiones) {
+        this.datos = datos;
+        this.pivoteTorretaLocal = vec(datos.pivoteTorreta);
+        this.pivoteCanonLocal = vec(datos.pivoteCanon);
+        this.posicionMiraLocal = vec(datos.posicionMira);
+        this.largoCanon = datos.largoCanon;
+        this.elevacionMin = Math.toRadians(datos.elevacionMinGrados);
+        this.elevacionMax = Math.toRadians(datos.elevacionMaxGrados);
+        this.transmision = new Transmision(datos);
+        this.autocargador = Autocargador.desdeFicha(datos, municiones);
+        this.autonomiaKm = datos.autonomiaKm;
+        torreta.velocidadAzimut = Math.toRadians(datos.giroTorretaGradosS);
+        torreta.velocidadElevacion = Math.toRadians(datos.elevacionCanonGradosS);
+        torreta.elevacionMin = elevacionMin;
+        torreta.elevacionMax = elevacionMax;
+    }
+
+    private static Vec3d vec(double[] v) {
+        return new Vec3d(v[0], v[1], v[2]);
     }
 
     public void actualizar(double dt, Terreno terreno) {
-        transmision.actualizar(acelerador, dt);
+        transmision.actualizar(autonomiaKm > 0 ? acelerador : 0, dt);
         rumbo = ControladorTorreta.normalizarAngulo(rumbo + giro * transmision.tasaGiro() * dt);
 
-        Vec3d nueva = posicion.masEscalado(adelante(), transmision.getVelocidad() * dt);
+        double avance = transmision.getVelocidad() * dt;
+        Vec3d nueva = posicion.masEscalado(adelante(), avance);
         double lim = terreno.limite() - 10;
         if (Math.abs(nueva.x) > lim || Math.abs(nueva.z) > lim) {
             transmision.detener();
             nueva = posicion;
+            avance = 0;
         }
         posicion = new Vec3d(nueva.x, terreno.altura(nueva.x, nueva.z), nueva.z);
+        autonomiaKm = Math.max(0, autonomiaKm - Math.abs(avance) / 1000.0);
 
         double azObjetivo = azimutMira + correccionAzimut - rumbo;
         torreta.actualizar(azObjetivo, elevacionMira + superelevacion, dt);
 
-        if (recarga > 0) recarga = Math.max(0, recarga - dt);
+        autocargador.actualizar(dt, Math.abs(transmision.getVelocidad()) < VELOCIDAD_DETENIDO);
     }
 
     /** Mueve la línea de mira (ratón). Ángulos en radianes. */
     public void apuntar(double deltaAzimut, double deltaElevacion) {
         azimutMira = ControladorTorreta.normalizarAngulo(azimutMira + deltaAzimut);
-        elevacionMira = Math.max(ELEVACION_MIN, Math.min(ELEVACION_MAX, elevacionMira + deltaElevacion));
+        elevacionMira = Math.max(elevacionMin, Math.min(elevacionMax, elevacionMira + deltaElevacion));
     }
 
     // ---- Geometría en mundo ----
@@ -88,11 +105,11 @@ public class Tanque {
     }
 
     public Vec3d pivoteTorreta() {
-        return posicion.mas(PIVOTE_TORRETA.rotarY(rumbo));
+        return posicion.mas(pivoteTorretaLocal.rotarY(rumbo));
     }
 
     public Vec3d pivoteCanon() {
-        return pivoteTorreta().mas(PIVOTE_CANON.rotarY(azimutTorretaMundo()));
+        return pivoteTorreta().mas(pivoteCanonLocal.rotarY(azimutTorretaMundo()));
     }
 
     public Vec3d direccionCanon() {
@@ -100,11 +117,11 @@ public class Tanque {
     }
 
     public Vec3d bocaCanon() {
-        return pivoteCanon().masEscalado(direccionCanon(), LARGO_CANON);
+        return pivoteCanon().masEscalado(direccionCanon(), largoCanon);
     }
 
     public Vec3d posicionMira() {
-        return pivoteTorreta().mas(POSICION_MIRA.rotarY(azimutTorretaMundo()));
+        return pivoteTorreta().mas(posicionMiraLocal.rotarY(azimutTorretaMundo()));
     }
 
     public Vec3d direccionMira() {
@@ -113,27 +130,19 @@ public class Tanque {
 
     // ---- Munición ----
 
+    /** El disparo en la recámara; si no hay, el tipo seleccionado (para la computadora de tiro). */
     public DatosProyectil municion() {
-        return municiones.get(municionActual);
-    }
-
-    public int cantidad() {
-        return cantidades[municionActual];
+        DatosProyectil d = autocargador.getEnRecamara();
+        return d != null ? d : autocargador.getSeleccion();
     }
 
     public boolean listoParaDisparar() {
-        return recarga <= 0 && cantidades[municionActual] > 0;
+        return autocargador.isListo();
     }
 
-    void registrarDisparo() {
-        cantidades[municionActual]--;
-        recarga = municion().tiempoRecarga;
-    }
-
-    /** Cambia al siguiente tipo; el cargador tiene que volver a cargar. */
-    void siguienteMunicion() {
-        municionActual = (municionActual + 1) % municiones.size();
-        recarga = municion().tiempoRecarga;
+    /** Saca el disparo de la recámara (lo usa Mundo al disparar). */
+    DatosProyectil extraerDisparo() {
+        return autocargador.disparar();
     }
 
     void fijarSolucion(double distancia, double superelevacion, double correccionAzimut) {
@@ -144,15 +153,25 @@ public class Tanque {
 
     // ---- Lectura ----
 
+    public DatosTanque getDatos() { return datos; }
+    public Autocargador getAutocargador() { return autocargador; }
+    public Transmision getTransmision() { return transmision; }
+    public Vec3d getPivoteTorretaLocal() { return pivoteTorretaLocal; }
+    public Vec3d getPivoteCanonLocal() { return pivoteCanonLocal; }
+    public Vec3d getPosicionMiraLocal() { return posicionMiraLocal; }
+    public double getLargoCanon() { return largoCanon; }
+    public double getElevacionMin() { return elevacionMin; }
+    public double getElevacionMax() { return elevacionMax; }
     public Vec3d getPosicion() { return posicion; }
     public double getRumbo() { return rumbo; }
     public double getVelocidad() { return transmision.getVelocidad(); }
-    public int getMarcha() { return transmision.marcha(); }
+    public int getMarcha() { return transmision.getMarcha(); }
+    public double getRpm() { return transmision.getRpm(); }
+    public double getAutonomiaKm() { return autonomiaKm; }
     public double getAzimutTorreta() { return torreta.getAzimut(); }
     public double getElevacionCanon() { return torreta.getElevacion(); }
     public double getAzimutMira() { return azimutMira; }
     public double getElevacionMira() { return elevacionMira; }
     public double getDistanciaLaser() { return distanciaLaser; }
     public double getSuperelevacion() { return superelevacion; }
-    public double getRecarga() { return recarga; }
 }

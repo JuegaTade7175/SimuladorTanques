@@ -6,6 +6,7 @@ import com.ejercito.simulador.fisica.CalculadorBlindaje;
 import com.ejercito.simulador.fisica.Proyectil;
 import com.ejercito.simulador.fisica.Vec3d;
 import com.ejercito.simulador.modelos.DatosProyectil;
+import com.ejercito.simulador.modelos.DatosTanque;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,17 +30,19 @@ public class Mundo {
     private final List<Impacto> impactosPendientes = new ArrayList<>();
     private Vec3d viento = Vec3d.CERO;
     private double tiempo;
+    /** Munición con la que se calculó la solución de tiro vigente. */
+    private DatosProyectil municionSolucion;
     private String mensaje = "";
     private double tiempoMensaje = -100;
 
-    public Mundo(Terreno terreno, List<DatosProyectil> municiones) {
+    public Mundo(Terreno terreno, DatosTanque ficha, List<DatosProyectil> municiones) {
         this.terreno = terreno;
-        this.tanque = new Tanque(municiones);
+        this.tanque = new Tanque(ficha, municiones);
     }
 
     /** Campo de tiro de práctica: blancos a distintas distancias y ángulos. */
-    public static Mundo campoDeTiro(List<DatosProyectil> municiones) {
-        Mundo m = new Mundo(new TerrenoPlano(3000), municiones);
+    public static Mundo campoDeTiro(DatosTanque ficha, List<DatosProyectil> municiones) {
+        Mundo m = new Mundo(new TerrenoPlano(3000), ficha, municiones);
         Vec3d semi = new Vec3d(1.8, 1.2, 3.5);
         double y = semi.y;
         m.agregarBlanco(new Blanco("B1 frente 600 m", new Vec3d(-60, y, -600), semi, Math.PI));
@@ -48,6 +51,9 @@ public class Mundo {
         m.agregarBlanco(new Blanco("B4 muy angulado 1800 m", new Vec3d(80, y, -1800), semi, Math.PI - 0.9));
         m.agregarBlanco(new Blanco("B5 en movimiento 1100 m", new Vec3d(0, y, -1100), semi, -Math.PI / 2)
                 .conPatrulla(6, 150));
+        // Vehículo ligero: la flecha y la HEAT lo atraviesan; la HE-FRAG es la munición adecuada.
+        m.agregarBlanco(new Blanco("B6 vehiculo ligero 800 m", new Vec3d(220, 1.4, -800),
+                new Vec3d(1.25, 1.4, 3.5), Math.PI - 0.3).conEspesores(15, 10, 8, 8));
         m.setViento(new Vec3d(3, 0, 0));
         return m;
     }
@@ -59,6 +65,10 @@ public class Mundo {
     public void paso(double dt) {
         tiempo += dt;
         tanque.actualizar(dt, terreno);
+        if (municionSolucion != null && tanque.municion() != municionSolucion
+                && !Double.isNaN(tanque.getDistanciaLaser())) {
+            recalcularSolucion(); // cambió la munición que se va a disparar
+        }
         for (Blanco b : blancos) {
             b.actualizar(dt);
         }
@@ -79,14 +89,16 @@ public class Mundo {
 
     public boolean disparar() {
         if (!tanque.listoParaDisparar()) {
-            avisar(tanque.cantidad() == 0 ? "Sin municion " + tanque.municion().id : "Cargando...");
+            Autocargador a = tanque.getAutocargador();
+            avisar(a.getEstado() == Autocargador.Estado.CARGANDO
+                    ? String.format("Cargando %s... %.1f s", a.getSeleccion().id, a.getTiempoRestante())
+                    : "Sin " + a.getSeleccion().id + " en el autocargador (R repone desde el panol)");
             return false;
         }
-        DatosProyectil datos = tanque.municion();
+        DatosProyectil datos = tanque.extraerDisparo();
         Vec3d velocidad = tanque.direccionCanon().por(datos.velocidadBoca)
                 .masEscalado(tanque.adelante(), tanque.getVelocidad());
         proyectiles.add(new Proyectil(datos, tanque.bocaCanon(), velocidad));
-        tanque.registrarDisparo();
         return true;
     }
 
@@ -103,19 +115,47 @@ public class Mundo {
         calcularSolucion(origen.masEscalado(dir, distancia), distancia);
     }
 
+    /** Selecciona el siguiente tipo. Lo que ya está en la recámara no cambia. */
     public void cambiarMunicion() {
-        tanque.siguienteMunicion();
-        avisar("Municion: " + tanque.municion().nombre);
-        double d = tanque.getDistanciaLaser();
-        if (!Double.isNaN(d)) {
-            calcularSolucion(tanque.posicionMira().masEscalado(tanque.direccionMira(), d), d);
+        Autocargador a = tanque.getAutocargador();
+        a.siguienteTipo();
+        avisar(a.isListo() && a.getEnRecamara() != a.getSeleccion()
+                ? "Seleccion: " + a.getSeleccion().nombre + " (despues del disparo en recamara)"
+                : "Seleccion: " + a.getSeleccion().nombre);
+        if (!Double.isNaN(tanque.getDistanciaLaser())) {
+            recalcularSolucion();
         }
+    }
+
+    /** Empieza o detiene el paso de munición del pañol al autocargador (con el tanque detenido). */
+    public void alternarReposicion() {
+        Autocargador a = tanque.getAutocargador();
+        if (a.alternarReposicion()) {
+            avisar("Reponiendo " + a.getSeleccion().id + " desde el panol (detenga el tanque)");
+        } else if (a.enPanol(a.getIndiceSeleccion()) == 0) {
+            avisar("No queda " + a.getSeleccion().id + " en el panol");
+        } else if (a.ocupacion() >= a.getCapacidad()) {
+            avisar("Autocargador lleno");
+        } else {
+            avisar("Reposicion detenida");
+        }
+    }
+
+    /** Alterna la carga automática con la carga manual de respaldo. */
+    public void alternarCargaManual() {
+        avisar(tanque.getAutocargador().alternarManual() ? "Carga MANUAL" : "Carga AUTOMATICA");
+    }
+
+    private void recalcularSolucion() {
+        double d = tanque.getDistanciaLaser();
+        calcularSolucion(tanque.posicionMira().masEscalado(tanque.direccionMira(), d), d);
     }
 
     private void calcularSolucion(Vec3d punto, double distancia) {
         Vec3d relativo = punto.menos(tanque.pivoteCanon());
-        double elevacion = ComputadoraTiro.resolverElevacion(tanque.municion(),
-                relativo.longitudHorizontal(), relativo.y, Tanque.LARGO_CANON);
+        municionSolucion = tanque.municion();
+        double elevacion = ComputadoraTiro.resolverElevacion(municionSolucion,
+                relativo.longitudHorizontal(), relativo.y, tanque.getLargoCanon());
         if (Double.isNaN(elevacion)) {
             tanque.fijarSolucion(distancia, 0, 0);
             avisar(String.format("Laser %.0f m: fuera de alcance", distancia));

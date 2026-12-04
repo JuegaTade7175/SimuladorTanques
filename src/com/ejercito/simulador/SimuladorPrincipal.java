@@ -1,7 +1,9 @@
 package com.ejercito.simulador;
 
+import com.ejercito.simulador.config.CargadorDatosTanque;
 import com.ejercito.simulador.config.LectorMunicionProperties;
 import com.ejercito.simulador.modelos.DatosProyectil;
+import com.ejercito.simulador.modelos.DatosTanque;
 import com.ejercito.simulador.mundo.Mundo;
 import com.ejercito.simulador.render.EscenaMundo;
 import com.ejercito.simulador.render.EstadoCamara;
@@ -43,7 +45,8 @@ public class SimuladorPrincipal extends SimpleApplication {
     @Override
     public void simpleInitApp() {
         List<DatosProyectil> municiones = LectorMunicionProperties.cargar(new File("recursos/balistica.properties"));
-        Mundo mundo = Mundo.campoDeTiro(municiones);
+        DatosTanque ficha = CargadorDatosTanque.cargar(new File("recursos/datos_tanque.json"));
+        Mundo mundo = Mundo.campoDeTiro(ficha, municiones);
 
         // El orden importa: primero se simula, después se dibuja.
         stateManager.attach(new EstadoSimulacion(mundo));

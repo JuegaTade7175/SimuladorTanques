@@ -1,63 +1,160 @@
 package com.ejercito.simulador.fisica;
 
+import com.ejercito.simulador.modelos.DatosTanque;
+
 /**
- * Transmisión simplificada: aceleración que cae con la velocidad, frenado al invertir,
- * resistencia a la rodadura y giro de orugas que se reduce a alta velocidad.
+ * Motor + transmisión automática secuencial (7 adelante, 5 atrás).
+ *
+ * Modelo: par motor plano hasta la rpm máxima. Cada marcha queda definida por la
+ * velocidad que alcanza a rpm máxima, así que la fuerza en las orugas es
+ *   F = par · ω_max · eficiencia / v_max_marcha
+ * (el radio de la rueda motriz se cancela). Se resta la rodadura (Crr·m·g) y las
+ * pérdidas internas (k·v). Cambia arriba al 92 % de la rpm máxima y abajo al 50 %;
+ * durante el cambio no hay tracción. En la última marcha un regulador corta la
+ * inyección al llegar a la rpm máxima.
  */
 public class Transmision {
 
-    /** m/s (≈ 65 km/h) */
-    public double velocidadMaxAdelante = 18.0;
-    /** m/s (≈ 29 km/h) */
-    public double velocidadMaxAtras = 8.0;
-    /** m/s² a baja velocidad */
-    public double aceleracion = 3.0;
-    /** m/s² al pedir el sentido contrario */
-    public double frenado = 7.0;
-    /** m/s² al soltar el acelerador */
-    public double rodadura = 1.2;
-    /** rad/s girando en el sitio */
-    public double giroMaximo = 0.65;
+    private static final double G = 9.81;
+    private static final double SUBIR = 0.92;
+    private static final double BAJAR = 0.50;
+    private static final double BANDA_REGULADOR = 0.005;
+
+    private final double masa;
+    private final double par;
+    private final double omegaMax;
+    private final double rpmMaxima;
+    private final double rpmRalenti;
+    private final double[] vAdelante;
+    private final double[] vAtras;
+    private final double eficiencia;
+    private final double rodadura;
+    private final double perdidas;
+    private final double frenado;
+    private final double tiempoCambio;
+    private final double giroMaximo;
 
     private double velocidad;
+    /** Positiva adelante (1..7), negativa atrás (-1..-5), 0 punto muerto. */
+    private int marcha;
+    private double cambiando;
+    private double rpm;
 
-    /** acelerador en [-1, 1]. */
+    public Transmision(DatosTanque datos) {
+        DatosTanque.Motor m = datos.motor;
+        DatosTanque.Tren t = datos.tren;
+        masa = datos.masaKg();
+        par = m.parMaximoNm;
+        rpmMaxima = m.rpmMaxima;
+        rpmRalenti = m.rpmRalenti;
+        omegaMax = m.rpmMaxima * 2 * Math.PI / 60.0;
+        vAdelante = aMetrosPorSegundo(t.velocidadMarchasAdelanteKmh);
+        vAtras = aMetrosPorSegundo(t.velocidadMarchasAtrasKmh);
+        eficiencia = t.eficiencia;
+        rodadura = t.resistenciaRodadura;
+        perdidas = t.perdidasPorVelocidad;
+        frenado = t.frenadoMs2;
+        tiempoCambio = t.tiempoCambioS;
+        giroMaximo = Math.toRadians(t.giroMaximoGradosS);
+        rpm = rpmRalenti;
+    }
+
+    /** acelerador en [-1, 1]: positivo adelante, negativo atrás o freno. */
     public void actualizar(double acelerador, double dt) {
         acelerador = Math.max(-1, Math.min(1, acelerador));
-        if (acelerador != 0 && velocidad != 0 && Math.signum(acelerador) != Math.signum(velocidad)) {
-            velocidad = haciaCero(velocidad, frenado * Math.abs(acelerador) * dt);
-        } else if (acelerador != 0) {
-            double max = acelerador > 0 ? velocidadMaxAdelante : velocidadMaxAtras;
-            double factor = 1.0 - 0.7 * Math.min(1.0, Math.abs(velocidad) / max);
-            velocidad += acelerador * aceleracion * factor * dt;
-            velocidad = Math.max(-velocidadMaxAtras, Math.min(velocidadMaxAdelante, velocidad));
-        } else {
-            velocidad = haciaCero(velocidad, rodadura * dt);
+        double resistencia = (rodadura * masa * G + perdidas * Math.abs(velocidad)) / masa;
+
+        boolean frenando = acelerador != 0 && Math.abs(velocidad) > 0.05
+                && Math.signum(acelerador) != Math.signum(velocidad);
+        if (frenando) {
+            velocidad = haciaCero(velocidad, (frenado * Math.abs(acelerador) + resistencia) * dt);
+            if (velocidad == 0) marcha = 0;
+            actualizarRpm();
+            return;
+        }
+
+        if (acelerador > 0 && marcha <= 0) {
+            marcha = 1;
+        } else if (acelerador < 0 && marcha >= 0) {
+            marcha = -1;
+        } else if (acelerador == 0 && Math.abs(velocidad) < 0.05) {
+            marcha = 0;
+        }
+
+        cambiarSiHaceFalta(acelerador);
+
+        if (cambiando > 0) {
+            cambiando = Math.max(0, cambiando - dt);
+        } else if (acelerador != 0 && marcha != 0) {
+            double vMarcha = velocidadMaximaMarcha(marcha);
+            double fraccionRpm = Math.abs(velocidad) / vMarcha;
+            double regulador = esUltimaMarcha()
+                    ? Math.max(0, Math.min(1, (1 - fraccionRpm) / BANDA_REGULADOR))
+                    : 1;
+            double fuerza = par * omegaMax * eficiencia / vMarcha * Math.abs(acelerador) * regulador;
+            velocidad += Math.signum(marcha) * fuerza / masa * dt;
+        }
+        velocidad = haciaCero(velocidad, resistencia * dt);
+        actualizarRpm();
+    }
+
+    private void cambiarSiHaceFalta(double acelerador) {
+        if (marcha == 0 || cambiando > 0) return;
+        double fraccion = Math.abs(velocidad) / velocidadMaximaMarcha(marcha);
+        int signo = marcha > 0 ? 1 : -1;
+        if (fraccion >= SUBIR && !esUltimaMarcha() && acelerador != 0) {
+            marcha += signo;
+            cambiando = tiempoCambio;
+        } else if (fraccion < BAJAR && Math.abs(marcha) > 1) {
+            marcha -= signo;
         }
     }
 
-    /** Velocidad de giro disponible para la velocidad actual. */
+    private void actualizarRpm() {
+        if (marcha == 0) {
+            rpm = rpmRalenti;
+            return;
+        }
+        rpm = Math.max(rpmRalenti, rpmMaxima * Math.abs(velocidad) / velocidadMaximaMarcha(marcha));
+    }
+
+    private boolean esUltimaMarcha() {
+        return marcha > 0 ? marcha == vAdelante.length : -marcha == vAtras.length;
+    }
+
+    private double velocidadMaximaMarcha(int m) {
+        return m > 0 ? vAdelante[m - 1] : vAtras[-m - 1];
+    }
+
+    /** Velocidad de giro disponible: máxima pivotando, la mitad a velocidad máxima. */
     public double tasaGiro() {
-        double fraccion = Math.min(1.0, Math.abs(velocidad) / velocidadMaxAdelante);
+        double fraccion = Math.min(1.0, Math.abs(velocidad) / getVelocidadMaxAdelante());
         return giroMaximo * (1.0 - 0.5 * fraccion);
-    }
-
-    /** -1 = marcha atrás, 0 = punto muerto, 1..4 adelante (solo indicativo para el HUD). */
-    public int marcha() {
-        if (velocidad < -0.3) return -1;
-        if (velocidad < 0.3) return 0;
-        if (velocidad < 4) return 1;
-        if (velocidad < 8) return 2;
-        if (velocidad < 13) return 3;
-        return 4;
-    }
-
-    public double getVelocidad() {
-        return velocidad;
     }
 
     public void detener() {
         velocidad = 0;
+        marcha = 0;
+        cambiando = 0;
+        rpm = rpmRalenti;
+    }
+
+    public double getVelocidad() { return velocidad; }
+    public int getMarcha() { return marcha; }
+    public double getRpm() { return rpm; }
+    public boolean isCambiando() { return cambiando > 0; }
+    public int getMarchasAdelante() { return vAdelante.length; }
+    public int getMarchasAtras() { return vAtras.length; }
+    public double getVelocidadMaxAdelante() { return vAdelante[vAdelante.length - 1]; }
+    public double getVelocidadMaxAtras() { return vAtras[vAtras.length - 1]; }
+    public double getRpmMaxima() { return rpmMaxima; }
+
+    private static double[] aMetrosPorSegundo(double[] kmh) {
+        double[] r = new double[kmh.length];
+        for (int i = 0; i < kmh.length; i++) {
+            r[i] = kmh[i] / 3.6;
+        }
+        return r;
     }
 
     private static double haciaCero(double v, double cantidad) {

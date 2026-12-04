@@ -25,3 +25,8 @@ out/
 .DS_Store
 # Maven build output
 target/
+
+### Generados por el simulador ###
+recursos/*.log
+recursos/*.lock
+recursos/*.dat

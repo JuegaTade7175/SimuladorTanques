@@ -51,6 +51,15 @@ public class Blanco {
         this.rumbo = rumbo;
     }
 
+    /** Espesores en mm: frontal, lateral, trasero y superior. */
+    public Blanco conEspesores(double frontal, double lateral, double trasero, double superior) {
+        this.espesorFrontal = frontal;
+        this.espesorLateral = lateral;
+        this.espesorTrasero = trasero;
+        this.espesorSuperior = superior;
+        return this;
+    }
+
     public Blanco conPatrulla(double velocidad, double rango) {
         this.velocidadPatrulla = velocidad;
         this.rangoPatrulla = rango;

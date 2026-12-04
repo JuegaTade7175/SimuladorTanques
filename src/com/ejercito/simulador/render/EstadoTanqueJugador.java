@@ -1,6 +1,7 @@
 package com.ejercito.simulador.render;
 
 import com.ejercito.simulador.mundo.Mundo;
+import com.ejercito.simulador.modelos.DatosTanque;
 import com.ejercito.simulador.mundo.Tanque;
 import com.jme3.app.Application;
 import com.jme3.app.SimpleApplication;
@@ -17,14 +18,18 @@ import com.jme3.input.controls.MouseButtonTrigger;
 import com.jme3.material.Material;
 import com.jme3.math.Quaternion;
 import com.jme3.math.Vector3f;
+import com.jme3.scene.Geometry;
 import com.jme3.scene.Node;
+import com.jme3.scene.shape.Cylinder;
+import com.jme3.scene.shape.Sphere;
 
 /**
  * Tanque del jugador: modelo jerárquico (casco > torreta > cañón) sincronizado con
  * mundo.Tanque, y la entrada de teclado y ratón.
  *
  * Controles: W/S acelerar/frenar, A/D girar, ratón o flechas para apuntar,
- * clic izquierdo o Espacio dispara, L o E láser, Q cambia munición.
+ * clic izquierdo o Espacio dispara, L o E láser, Q cambia munición,
+ * R repone desde el pañol, M alterna carga manual.
  */
 public class EstadoTanqueJugador extends BaseAppState implements ActionListener, AnalogListener {
 
@@ -43,9 +48,11 @@ public class EstadoTanqueJugador extends BaseAppState implements ActionListener,
     private static final String DISPARAR = "Disparar";
     private static final String LASER = "Laser";
     private static final String MUNICION = "Municion";
+    private static final String REPONER = "Reponer";
+    private static final String MANUAL = "CargaManual";
     private static final String[] MAPEOS = {ADELANTE, ATRAS, IZQUIERDA, DERECHA,
             MIRA_IZQ, MIRA_DER, MIRA_ARRIBA, MIRA_ABAJO,
-            TECLA_IZQ, TECLA_DER, TECLA_ARRIBA, TECLA_ABAJO, DISPARAR, LASER, MUNICION};
+            TECLA_IZQ, TECLA_DER, TECLA_ARRIBA, TECLA_ABAJO, DISPARAR, LASER, MUNICION, REPONER, MANUAL};
 
     /** Radianes por unidad de movimiento de ratón de jME (≈ 1/1024 de pantalla). */
     private static final float SENSIBILIDAD_RATON = 1.2f;
@@ -72,29 +79,77 @@ public class EstadoTanqueJugador extends BaseAppState implements ActionListener,
         construirModelo(app.getAssetManager());
     }
 
+    /** Modelo de cajas, cilindros y esferas a escala real a partir de la ficha (DatosTanque). */
     private void construirModelo(AssetManager am) {
-        Material casco = Graficos.iluminado(am, Graficos.rgb(76, 91, 54));
-        Material orugas = Graficos.iluminado(am, Graficos.rgb(43, 46, 41));
-        Material torreta = Graficos.iluminado(am, Graficos.rgb(96, 111, 66));
-        Material canon = Graficos.iluminado(am, Graficos.rgb(54, 61, 48));
+        DatosTanque d = tanque.getDatos();
+        Material arena = Graficos.iluminado(am, Graficos.rgb(190, 165, 115));
+        Material arenaOscura = Graficos.iluminado(am, Graficos.rgb(160, 136, 92));
+        Material orugas = Graficos.iluminado(am, Graficos.rgb(48, 45, 40));
+        Material metal = Graficos.iluminado(am, Graficos.rgb(85, 80, 70));
 
-        Graficos.caja(nodoTanque, "Casco", casco, 1.45f, 0.5f, 3.6f, 0, 1.2f, 0);
-        Graficos.caja(nodoTanque, "Glacis", casco, 1.45f, 0.25f, 0.4f, 0, 0.95f, -3.9f);
-        Graficos.caja(nodoTanque, "Oruga izquierda", orugas, 0.35f, 0.5f, 3.75f, -1.8f, 0.5f, 0);
-        Graficos.caja(nodoTanque, "Oruga derecha", orugas, 0.35f, 0.5f, 3.75f, 1.8f, 0.5f, 0);
+        float largo = (float) d.largoCasco / 2f;
+        float ancho = (float) d.ancho / 2f;
+        float alturaCasco = (float) tanque.getPivoteTorretaLocal().y;
+        float oruga = 0.29f;
+        float altoOruga = 0.95f;
+        float libre = 0.43f;
 
-        nodoTorreta.setLocalTranslation(Graficos.vec(Tanque.PIVOTE_TORRETA));
-        Graficos.caja(nodoTorreta, "Torreta", torreta, 1.25f, 0.45f, 1.7f, 0, 0.45f, 0.2f);
-        Graficos.caja(nodoTorreta, "Mira del artillero", canon, 0.15f, 0.15f, 0.2f,
-                (float) Tanque.POSICION_MIRA.x, (float) Tanque.POSICION_MIRA.y - 0.1f, (float) Tanque.POSICION_MIRA.z);
+        // Orugas y faldones.
+        Graficos.caja(nodoTanque, "Oruga izquierda", orugas, oruga, altoOruga / 2f, largo * 0.98f,
+                -(ancho - oruga), altoOruga / 2f, 0);
+        Graficos.caja(nodoTanque, "Oruga derecha", orugas, oruga, altoOruga / 2f, largo * 0.98f,
+                ancho - oruga, altoOruga / 2f, 0);
+        Graficos.caja(nodoTanque, "Faldon izquierdo", arenaOscura, 0.03f, 0.22f, largo * 0.9f,
+                -ancho, altoOruga - 0.12f, -0.1f);
+        Graficos.caja(nodoTanque, "Faldon derecho", arenaOscura, 0.03f, 0.22f, largo * 0.9f,
+                ancho, altoOruga - 0.12f, -0.1f);
+        // Casco: parte baja entre orugas y parte alta sobre los guardabarros.
+        float anchoInterior = ancho - 2 * oruga;
+        Graficos.caja(nodoTanque, "Casco inferior", arena, anchoInterior, (altoOruga - libre) / 2f, largo,
+                0, (altoOruga + libre) / 2f, 0);
+        Graficos.caja(nodoTanque, "Casco superior", arena, ancho * 0.97f, (alturaCasco - altoOruga) / 2f, largo,
+                0, (alturaCasco + altoOruga) / 2f, 0);
+        // Glacis inclinado.
+        Geometry glacis = Graficos.caja(nodoTanque, "Glacis", arena, ancho * 0.97f, 0.05f, 0.75f,
+                0, alturaCasco - 0.35f, -largo - 0.25f);
+        glacis.setLocalRotation(new Quaternion().fromAngleAxis(-0.95f, Vector3f.UNIT_X));
+        // Escape y cajas de herramientas atrás.
+        Graficos.caja(nodoTanque, "Cajas traseras", arenaOscura, ancho * 0.8f, 0.2f, 0.25f,
+                0, alturaCasco + 0.1f, largo - 0.3f);
+
+        // Torreta de domo (heredada del T-55A) con el autocargador bustle soldado detrás.
+        nodoTorreta.setLocalTranslation(Graficos.vec(tanque.getPivoteTorretaLocal()));
+        float altoTorreta = (float) (d.alto - tanque.getPivoteTorretaLocal().y);
+        Geometry domo = new Geometry("Torreta", new Sphere(16, 24, 1f));
+        domo.setMaterial(arena);
+        domo.setLocalScale(1.2f, altoTorreta, 1.4f);
+        nodoTorreta.attachChild(domo);
+        Graficos.caja(nodoTorreta, "Autocargador bustle", arenaOscura, 0.85f, altoTorreta * 0.38f, 0.6f,
+                0, altoTorreta * 0.38f, 1.65f);
+        Graficos.caja(nodoTorreta, "Bustle-rack", metal, 1.05f, 0.08f, 0.55f, 0, altoTorreta * 0.25f, 1.7f);
+        Graficos.caja(nodoTorreta, "Mira del artillero", metal, 0.15f, 0.12f, 0.22f,
+                (float) tanque.getPosicionMiraLocal().x, altoTorreta * 0.85f, (float) tanque.getPosicionMiraLocal().z);
+        Graficos.caja(nodoTorreta, "Cupula comandante", arenaOscura, 0.3f, 0.12f, 0.3f,
+                -0.5f, altoTorreta * 0.85f, 0.2f);
+        Graficos.caja(nodoTorreta, "Ametralladora 12.7", metal, 0.05f, 0.05f, 0.7f,
+                -0.5f, altoTorreta + 0.15f, -0.35f);
         nodoTanque.attachChild(nodoTorreta);
 
-        float largo = (float) Tanque.LARGO_CANON;
-        nodoCanon.setLocalTranslation(Graficos.vec(Tanque.PIVOTE_CANON));
-        Graficos.caja(nodoCanon, "Mantelete", torreta, 0.4f, 0.3f, 0.25f, 0, 0, 0);
-        Graficos.caja(nodoCanon, "Tubo", canon, 0.09f, 0.09f, largo / 2f, 0, 0, -largo / 2f);
-        Graficos.caja(nodoCanon, "Boca", canon, 0.13f, 0.13f, 0.2f, 0, 0, -largo + 0.2f);
+        // Cañón 120 mm L/50: mantelete, tubo, extractor de humos y manguito térmico.
+        float tubo = (float) tanque.getLargoCanon();
+        nodoCanon.setLocalTranslation(Graficos.vec(tanque.getPivoteCanonLocal()));
+        Graficos.caja(nodoCanon, "Mantelete", arena, 0.45f, 0.3f, 0.3f, 0, 0, -0.1f);
+        cilindro(nodoCanon, "Tubo", metal, 0.09f, tubo, -tubo / 2f);
+        cilindro(nodoCanon, "Manguito termico", arenaOscura, 0.115f, tubo * 0.35f, -tubo * 0.25f);
+        cilindro(nodoCanon, "Extractor de humos", arenaOscura, 0.17f, 0.7f, -tubo * 0.6f);
         nodoTorreta.attachChild(nodoCanon);
+    }
+
+    private static void cilindro(Node padre, String nombre, Material mat, float radio, float largo, float z) {
+        Geometry g = new Geometry(nombre, new Cylinder(2, 16, radio, largo, true));
+        g.setMaterial(mat);
+        g.setLocalTranslation(0, 0, z);
+        padre.attachChild(g);
     }
 
     @Override
@@ -118,6 +173,8 @@ public class EstadoTanqueJugador extends BaseAppState implements ActionListener,
             case DISPARAR: if (pulsado) mundo.disparar(); break;
             case LASER: if (pulsado) mundo.medirDistancia(); break;
             case MUNICION: if (pulsado) mundo.cambiarMunicion(); break;
+            case REPONER: if (pulsado) mundo.alternarReposicion(); break;
+            case MANUAL: if (pulsado) mundo.alternarCargaManual(); break;
             default: break;
         }
     }
@@ -159,6 +216,8 @@ public class EstadoTanqueJugador extends BaseAppState implements ActionListener,
         in.addMapping(DISPARAR, new MouseButtonTrigger(MouseInput.BUTTON_LEFT), new KeyTrigger(KeyInput.KEY_SPACE));
         in.addMapping(LASER, new KeyTrigger(KeyInput.KEY_L), new KeyTrigger(KeyInput.KEY_E));
         in.addMapping(MUNICION, new KeyTrigger(KeyInput.KEY_Q));
+        in.addMapping(REPONER, new KeyTrigger(KeyInput.KEY_R));
+        in.addMapping(MANUAL, new KeyTrigger(KeyInput.KEY_M));
         in.addListener(this, MAPEOS);
         in.setCursorVisible(false);
     }

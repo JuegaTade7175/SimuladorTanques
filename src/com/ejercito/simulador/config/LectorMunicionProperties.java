@@ -17,18 +17,18 @@ import java.util.Properties;
  * usa los valores por defecto de DatosProyectil para que el juego siempre arranque.
  *
  * Formato:
- *   municion.tipos=APFSDS,HEAT
- *   APFSDS.nombre=Flecha APFSDS
- *   APFSDS.velocidad=1650   (m/s)
- *   APFSDS.masa=4.6         (kg)
- *   APFSDS.diametro=0.027   (m)
- *   APFSDS.cd=0.45
- *   APFSDS.penetracion=600  (mm)
- *   APFSDS.rebote=80        (grados)
- *   APFSDS.recarga=6        (s)
- *   APFSDS.cantidad=20
+ *   municion.tipos=APFSDS-T,HEAT-MP,HE-FRAG
+ *   APFSDS-T.nombre=Flecha APFSDS-T
+ *   APFSDS-T.velocidad=1650   (m/s)
+ *   APFSDS-T.masa=4.6         (kg)
+ *   APFSDS-T.diametro=0.027   (m)
+ *   APFSDS-T.cd=0.45
+ *   APFSDS-T.penetracion=600  (mm)
+ *   APFSDS-T.rebote=80        (grados)
  */
 public final class LectorMunicionProperties {
+
+    private static final String TIPOS_POR_DEFECTO = "APFSDS-T,HEAT-MP,HE-FRAG";
 
     private LectorMunicionProperties() {
     }
@@ -43,12 +43,10 @@ public final class LectorMunicionProperties {
             }
         }
         List<DatosProyectil> lista = new ArrayList<>();
-        for (String id : p.getProperty("municion.tipos", "APFSDS,HEAT").split(",")) {
+        for (String id : p.getProperty("municion.tipos", TIPOS_POR_DEFECTO).split(",")) {
             id = id.trim();
             if (id.isEmpty()) continue;
-            DatosProyectil base = "HEAT".equals(id)
-                    ? DatosProyectil.cargaHuecaPorDefecto()
-                    : DatosProyectil.flechaPorDefecto();
+            DatosProyectil base = DatosProyectil.porDefectoPara(id);
             lista.add(new DatosProyectil(id,
                     p.getProperty(id + ".nombre", base.nombre),
                     numero(p, id + ".velocidad", base.velocidadBoca),
@@ -56,9 +54,7 @@ public final class LectorMunicionProperties {
                     numero(p, id + ".diametro", base.diametro),
                     numero(p, id + ".cd", base.coefArrastre),
                     numero(p, id + ".penetracion", base.penetracionMm),
-                    numero(p, id + ".rebote", base.anguloReboteGrados),
-                    numero(p, id + ".recarga", base.tiempoRecarga),
-                    (int) numero(p, id + ".cantidad", base.cantidadInicial)));
+                    numero(p, id + ".rebote", base.anguloReboteGrados)));
         }
         if (lista.isEmpty()) {
             lista.add(DatosProyectil.flechaPorDefecto());
